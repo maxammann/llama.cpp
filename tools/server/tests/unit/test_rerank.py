@@ -169,3 +169,17 @@ def test_rerank_tei_top_n(top_n, expected_len):
     res = server.make_request("POST", "/rerank", data=data)
     assert res.status_code == 200
     assert len(res.body) == expected_len
+
+
+@pytest.mark.parametrize("normalize", [-1, 2])
+def test_rank_embedding_length(normalize):
+    server.start()
+    res = server.make_request("POST", "/embeddings", data={
+        "input": ["first sequence", "second sequence"],
+        "embd_normalize": normalize,
+    })
+    assert res.status_code == 200
+    assert len(res.body) == 2
+    for item in res.body:
+        assert len(item["embedding"]) == 1
+        assert len(item["embedding"][0]) == 1

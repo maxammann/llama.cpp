@@ -98,13 +98,11 @@ static void batch_process(llama_context * ctx, common_batch & batch, float * out
         }
 
         // try to get sequence embeddings - supported only when pooling_type is not NONE
-        const float * embd = llama_get_embeddings_seq(ctx, batch.tokens[i].seq_id);
-        if (embd == NULL) {
-            embd = llama_get_embeddings_ith(ctx, i);
-            if (embd == NULL) {
-                LOG_ERR("%s: failed to get embeddings for token %d\n", __func__, i);
-                continue;
-            }
+        size_t n_pooled = 0;
+        const float * embd = llama_get_embeddings_seq_with_size(ctx, batch.tokens[i].seq_id, &n_pooled);
+        if (embd == nullptr || n_pooled != (size_t) n_embd) {
+            LOG_ERR("%s: failed to get embeddings of the expected size for token %d\n", __func__, i);
+            continue;
         }
 
         float * out = output + batch.tokens[i].seq_id * n_embd;
@@ -220,7 +218,7 @@ int main(int argc, char ** argv) {
     common_batch batch(ctx);
 
     // allocate output
-    const int n_embd_out = llama_model_n_embd_out(model);
+    const int n_embd_out = pooling_type == LLAMA_POOLING_TYPE_RANK ? llama_model_n_cls_out(model) : llama_model_n_embd_out(model);
     std::vector<float> embeddings(n_chunks * n_embd_out, 0);
     float * emb = embeddings.data();
 

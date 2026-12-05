@@ -2004,6 +2004,9 @@ bool llama_model_base::load_tensors(llama_model_loader & ml) {
             }
         }
         post_arch_tensors(ml);
+        if (hparams.pooling_type == LLAMA_POOLING_TYPE_RANK) {
+            check_rank_pooling();
+        }
     }
 
     ml.done_getting_tensors();
@@ -3653,6 +3656,16 @@ llama_memory_i * llama_model::create_memory(const llama_memory_params & params, 
     return res;
 }
 
+void llama_model::check_rank_pooling() const {
+    const ggml_tensor * head = cls_out ? cls_out : cls;
+    if (!head || head->ne[1] != hparams.n_cls_out) {
+        throw std::runtime_error("rank pooling requires a classifier head with one output per class");
+    }
+    if (hparams.n_embd_out_impl != 0 && hparams.n_embd_out_impl != hparams.n_cls_out) {
+        throw std::runtime_error("rank pooling embedding_length_out must match the classifier output count");
+    }
+}
+
 ggml_cgraph * llama_model::build_graph(const llm_graph_params & params) const {
     std::unique_ptr<llm_graph_context> llm = build_arch_graph(params);
 
@@ -3670,6 +3683,14 @@ ggml_cgraph * llama_model::build_graph(const llm_graph_params & params) const {
     // dense linear projections are applied after pooling
     // TODO: move reranking logic here and generalize
     llm->build_dense_out(dense_2_out_layers, dense_2_out_layers_b, dense_3_out_layers);
+
+    if (params.cparams.embeddings && params.cparams.pooling_type == LLAMA_POOLING_TYPE_RANK) {
+        const ggml_tensor * pooled = llm->res->get_embd_pooled();
+        if (!pooled || pooled->type != GGML_TYPE_F32 || pooled->ne[0] != hparams.n_cls_out ||
+            pooled->ne[2] != 1 || pooled->ne[3] != 1 || !ggml_is_contiguous(pooled)) {
+            throw std::runtime_error("rank pooling output does not match the classifier output count");
+        }
+    }
 
     llm->build_layer_inp_dev();
 

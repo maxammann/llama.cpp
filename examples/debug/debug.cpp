@@ -60,12 +60,16 @@ struct output_data {
         prompt = params.prompt;
 
         if (params.embedding) {
-            const int n_embd       = llama_model_n_embd_out(model);
+            int n_embd             = llama_model_n_embd_out(model);
             const bool pooling     = has_pooling(ctx);
             const int n_embd_count = pooling ? 1 : tokens.size();
-            const int n_floats     = n_embd * n_embd_count;
-
-            float * embd_raw = pooling ? llama_get_embeddings_seq(ctx, 0) : llama_get_embeddings(ctx);
+            size_t n_pooled = 0;
+            float * embd_raw = pooling ? llama_get_embeddings_seq_with_size(ctx, 0, &n_pooled) : llama_get_embeddings(ctx);
+            if (pooling) {
+                GGML_ASSERT(n_pooled <= INT32_MAX);
+                n_embd = (int) n_pooled;
+            }
+            const int n_floats = n_embd * n_embd_count;
             if (embd_raw == nullptr) {
                 throw std::runtime_error("failed to get embeddings from the model");
             }

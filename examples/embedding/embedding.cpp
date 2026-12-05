@@ -61,7 +61,9 @@ static void batch_decode(llama_context * ctx, common_batch & batch, float * outp
             GGML_ASSERT(embd != NULL && "failed to get token embeddings");
         } else {
             // try to get sequence embeddings - supported only when pooling_type is not NONE
-            embd = llama_get_embeddings_seq(ctx, batch.tokens[i].seq_id);
+            size_t n_embd = 0;
+            embd = llama_get_embeddings_seq_with_size(ctx, batch.tokens[i].seq_id, &n_embd);
+            GGML_ASSERT(n_embd == (size_t) n_embd_out);
             embd_pos = batch.tokens[i].seq_id;
             GGML_ASSERT(embd != NULL && "failed to get sequence embeddings");
         }
@@ -255,7 +257,7 @@ int main(int argc, char ** argv) {
     }
 
     // allocate output
-    const int n_embd_out = llama_model_n_embd_out(model);
+    const int n_embd_out = pooling_type == LLAMA_POOLING_TYPE_RANK ? llama_model_n_cls_out(model) : llama_model_n_embd_out(model);
     std::vector<float> embeddings(n_embd_count * n_embd_out, 0);
     float * emb = embeddings.data();
 
