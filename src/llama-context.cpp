@@ -285,10 +285,6 @@ llama_context::llama_context(
         }
     }
 
-    if (cparams.pooling_type == LLAMA_POOLING_TYPE_RANK) {
-        model.check_rank_pooling();
-    }
-
     if (params.attention_type == LLAMA_ATTENTION_TYPE_UNSPECIFIED) {
         cparams.causal_attn = hparams.causal_attn;
     } else {
@@ -1163,13 +1159,13 @@ float * llama_context::get_embeddings_ith(int32_t i) {
     }
 }
 
-float * llama_context::get_embeddings_seq(llama_seq_id seq_id, size_t * n_embd) {
+float * llama_context::get_embeddings_seq(llama_seq_id seq_id) {
     auto it = embd_seq.find(seq_id);
-    const size_t size = it == embd_seq.end() ? 0 : it->second.size();
-    if (n_embd) {
-        *n_embd = size;
+    if (it == embd_seq.end()) {
+        return nullptr;
     }
-    return size == 0 ? nullptr : it->second.data();
+
+    return it->second.data();
 }
 
 float * llama_context::get_embeddings_span(int32_t span) {
@@ -4760,13 +4756,9 @@ float * llama_get_embeddings_ith(llama_context * ctx, int32_t i) {
 }
 
 float * llama_get_embeddings_seq(llama_context * ctx, llama_seq_id seq_id) {
-    return llama_get_embeddings_seq_with_size(ctx, seq_id, nullptr);
-}
-
-float * llama_get_embeddings_seq_with_size(llama_context * ctx, llama_seq_id seq_id, size_t * n_embd) {
     ctx->synchronize();
 
-    return ctx->get_embeddings_seq(seq_id, n_embd);
+    return ctx->get_embeddings_seq(seq_id);
 }
 
 float * llama_get_embeddings_pool_span(llama_context * ctx, int32_t span) {

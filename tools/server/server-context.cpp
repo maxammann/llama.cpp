@@ -31,7 +31,6 @@
 #include <deque>
 #include <exception>
 #include <memory>
-#include <limits>
 #include <filesystem>
 #include <random>
 #include <utility>
@@ -2470,30 +2469,30 @@ private:
 
         const int n_embd_out = llama_model_n_embd_out(model_tgt);
 
-        std::vector<float> embd_res;
+        std::vector<float> embd_res(n_embd_out, 0.0f);
 
         for (int i = 0; i < batch.size(); ++i) {
             if (!batch.tokens[i].output || batch.tokens[i].seq_id != slot.id) {
                 continue;
             }
 
-            size_t n_embd = n_embd_out;
             const float * embd = nullptr;
             if (llama_pooling_type(slot.ctx_tgt) == LLAMA_POOLING_TYPE_NONE) {
                 embd = llama_get_embeddings_ith(slot.ctx_tgt, i);
             } else {
-                embd = llama_get_embeddings_seq_with_size(slot.ctx_tgt, batch.tokens[i].seq_id, &n_embd);
+                embd = llama_get_embeddings_seq(slot.ctx_tgt, batch.tokens[i].seq_id);
             }
 
-            if (embd == nullptr || n_embd == 0 || n_embd > (size_t) std::numeric_limits<int>::max()) {
-                send_error(slot, "failed to get embeddings", ERROR_TYPE_SERVER);
-                return;
+            if (embd == nullptr) {
+                SLT_ERR(slot, "failed to get embeddings, token = %d, seq_id = %d\n", batch.tokens[i].id, batch.tokens[i].seq_id);
+
+                res->embedding.push_back(std::vector<float>(n_embd_out, 0.0f));
+                continue;
             }
 
             // normalize only when there is pooling
             if (llama_pooling_type(slot.ctx_tgt) != LLAMA_POOLING_TYPE_NONE) {
-                embd_res.resize(n_embd);
-                common_embd_normalize(embd, embd_res.data(), (int) n_embd, slot.task->params.embd_normalize);
+                common_embd_normalize(embd, embd_res.data(), n_embd_out, slot.task->params.embd_normalize);
                 res->embedding.push_back(embd_res);
                 break;
             }
@@ -2515,13 +2514,12 @@ private:
         const auto & decision = slot.task->decision;
 
         if (decision.pooled) {
-            size_t n_embd = 0;
-            const float * embd = llama_get_embeddings_seq_with_size(slot.ctx_tgt, slot.id, &n_embd);
-            if (embd == nullptr || n_embd == 0) {
+            const float * embd = llama_get_embeddings_seq(slot.ctx_tgt, slot.id);
+            if (embd == nullptr) {
                 send_error(slot, "failed to get the class scores", ERROR_TYPE_SERVER);
                 return;
             }
-            res->scores.assign(embd, embd + n_embd);
+            res->scores.assign(embd, embd + llama_model_n_embd_out(model_tgt));
         } else if (!decision.labels.empty()) {
             const int32_t n_vocab = llama_vocab_n_tokens(vocab);
             const size_t  n_out   = decision.label_groups.empty() ? decision.labels.size() : decision.label_groups.size();
@@ -2610,14 +2608,12 @@ private:
                 continue;
             }
 
-            size_t n_embd = 0;
-            const float * embd = llama_get_embeddings_seq_with_size(slot.ctx_tgt, batch.tokens[i].seq_id, &n_embd);
-            if (llama_pooling_type(slot.ctx_tgt) == LLAMA_POOLING_TYPE_NONE) {
-                embd = llama_get_embeddings_ith(slot.ctx_tgt, i);
-                n_embd = llama_model_n_embd_out(model_tgt);
+            const float * embd = llama_get_embeddings_seq(ctx_tgt, batch.tokens[i].seq_id);
+            if (embd == NULL) {
+                embd = llama_get_embeddings_ith(ctx_tgt, i);
             }
 
-            if (embd == nullptr || n_embd == 0) {
+            if (embd == NULL) {
                 SLT_ERR(slot, "failed to get embeddings, token = %d, seq_id = %d\n", batch.tokens[i].id, batch.tokens[i].seq_id);
 
                 res->score = -1e6;
@@ -6782,6 +6778,12 @@ std::unique_ptr<server_res_generator> server_routes::handle_embeddings_impl(cons
 
     if (res_type != TASK_RESPONSE_TYPE_NONE && meta->pooling_type == LLAMA_POOLING_TYPE_NONE) {
         res->error(format_error_response("Pooling type 'none' is not OAI compatible. Please use a different pooling type", ERROR_TYPE_INVALID_REQUEST));
+        return res;
+    }
+
+    // Rank pooling returns classifier scores instead of embedding vectors.
+    if (meta->pooling_type == LLAMA_POOLING_TYPE_RANK) {
+        res->error(format_error_response("Pooling type 'rank' does not produce embeddings. Please use the /rerank endpoint instead", ERROR_TYPE_INVALID_REQUEST));
         return res;
     }
 

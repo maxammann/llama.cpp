@@ -86,7 +86,7 @@ struct llama_context {
 
     float * get_embeddings();
     float * get_embeddings_ith(int32_t i);
-    float * get_embeddings_seq(llama_seq_id seq_id, size_t * n_embd = nullptr);
+    float * get_embeddings_seq(llama_seq_id seq_id);
     float * get_embeddings_span(int32_t span);
 
     float * get_embeddings_nextn();

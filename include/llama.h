@@ -1178,11 +1178,6 @@ extern "C" {
     // otherwise: float[n_embd] (1-dimensional)
     LLAMA_API float * llama_get_embeddings_seq(struct llama_context * ctx, llama_seq_id seq_id);
 
-    // Get sequence embeddings and their actual number of floats (not the model embedding width).
-    // Returns NULL and sets *n_embd to zero if the sequence has no pooled output.
-    // n_embd may be NULL. The returned pointer has the same lifetime as llama_get_embeddings_seq().
-    LLAMA_API float * llama_get_embeddings_seq_with_size(struct llama_context * ctx, llama_seq_id seq_id, size_t * n_embd);
-
     //
     // NextN / speculative decoding API
     //
